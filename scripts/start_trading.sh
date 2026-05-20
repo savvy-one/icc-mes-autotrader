@@ -44,8 +44,8 @@ cd "$PROJECT_DIR"
 source venv/bin/activate
 set -a && source .env && set +a
 
-log "Starting auto-trader (foreground) — 7 tickers, ORB, OPTIONS"
+log "Starting auto-trader (foreground) — 5 tickers, ORB, OPTIONS"
 exec env PYTHONDONTWRITEBYTECODE=1 icc live --auto \
     --instrument OPTIONS --strategy ORB \
-    --tickers SPY,QQQ,NVDA,AMZN,TSLA,META,MSFT \
+    --tickers SPY,NVDA,TSLA,META,MSFT \
     >> "$LOG_DIR/icc_auto_${TODAY}.log" 2>&1
