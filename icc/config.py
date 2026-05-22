@@ -124,6 +124,11 @@ class OptionsConfig(BaseModel):
     cash_settled_underlyings: list[str] = ["SPX"]  # No T+1 delay for these
     max_premium: float = 1.50  # Reject contracts with premium > $1.50 (caps per-trade risk)
     otm_fallback: bool = True  # If ATM premium > max_premium, try OTM_1 strike
+    regime_filter_enabled: bool = True            # Block CALLs in downtrend, PUTs in uptrend
+    regime_filter_symbol: str = "SPY"              # Reference symbol for market regime
+    regime_filter_ema_period: int = 9              # EMA period (days) — fast signal to match ORB timeframe
+    regime_filter_neutral_band_pct: float = 0.5    # % around EMA where both directions allowed
+    regime_filter_refresh_minutes: int = 30        # How often to recompute regime
     per_ticker_max_premium: dict[str, float] = Field(default_factory=lambda: {
         "SPY":  2.50,
         "QQQ":  3.50,

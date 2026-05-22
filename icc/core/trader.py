@@ -41,10 +41,12 @@ class Trader:
         research_agent=None,
         option_chain_resolver: Optional[OptionChainResolver] = None,
         shared_risk_engine: Optional[RiskEngine] = None,
+        regime_filter=None,
     ):
         self.config = config
         self.fsm = ICCStateMachine()
         self.risk = shared_risk_engine or RiskEngine(config.risk, settlement_tracker=settlement_tracker)
+        self._regime_filter = regime_filter
 
         # Select strategy engine based on config
         if config.strategy_name == "ORB":
@@ -295,6 +297,24 @@ class Trader:
         return contract, trade_cost
 
     def _handle_entry(self, signal, candle: Candle) -> None:
+        # Regime gate — block CALLs in downtrend, PUTs in uptrend.
+        # May 2026 data: CALLs in downtrend caused most losing days.
+        if self._regime_filter is not None and self.config.options.regime_filter_enabled:
+            direction = "long" if signal.action == "enter_long" else "short"
+            if not self._regime_filter.allows(direction):
+                regime = self._regime_filter.current_regime()
+                meta = self._regime_filter.last_meta or {}
+                print(
+                    f"[ICC] Regime VETO: {direction} blocked in {regime} "
+                    f"(price={meta.get('price', 0):.2f} ema={meta.get('ema', 0):.2f} "
+                    f"dev={meta.get('deviation_pct', 0):+.2f}%)",
+                    flush=True,
+                )
+                logger.info("Regime veto: %s blocked in %s", direction, regime)
+                self.fsm.transition("invalidate")
+                self._emit("regime_veto", {"direction": direction, "regime": regime, **meta})
+                return
+
         # Research gate (before risk — returns to FLAT, not RISK_BLOCKED)
         if self._research is not None:
             direction = "long" if signal.action == "enter_long" else "short"
