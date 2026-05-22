@@ -121,6 +121,18 @@ class ICCLumibotStrategy(Strategy):
             db_session=db_session,
         )
 
+        # Shared regime filter — market-wide directional bias, one classifier
+        # for all tickers. Defaults to SPY vs 20-day EMA per config.
+        shared_regime = None
+        if config.options.regime_filter_enabled:
+            from icc.core.regime import RegimeFilter
+            shared_regime = RegimeFilter(
+                symbol=config.options.regime_filter_symbol,
+                ema_period=config.options.regime_filter_ema_period,
+                neutral_band_pct=config.options.regime_filter_neutral_band_pct,
+                refresh_minutes=config.options.regime_filter_refresh_minutes,
+            )
+
         # Create one Trader per ticker
         self._traders: dict[str, Trader] = {}
         self._active_ticker: str | None = None
@@ -167,6 +179,7 @@ class ICCLumibotStrategy(Strategy):
                 research_agent=research_agent,
                 option_chain_resolver=option_chain_resolver,
                 shared_risk_engine=shared_risk,
+                regime_filter=shared_regime,
             )
 
             # Wire live premium feed for options
