@@ -319,6 +319,74 @@ class TestEdgeCases:
 
 
 # ---------------------------------------------------------------------------
+# Min premium floor
+# ---------------------------------------------------------------------------
+
+class TestMinPremiumFloor:
+    """Verify min_premium rejection and per-ticker override behavior."""
+
+    def _cheap_chain(self, strikes, premium=0.50):
+        chain = []
+        for s in strikes:
+            for t in ("CALL", "PUT"):
+                chain.append({
+                    "strike": s,
+                    "option_type": t,
+                    "ask": premium,
+                    "last": premium,
+                    "bid": premium - 0.05,
+                })
+        return chain
+
+    def test_rejects_below_floor(self):
+        p = MockOptionChainProvider(
+            expirations=[TODAY], chain=self._cheap_chain([5420], premium=0.50)
+        )
+        r = OptionChainResolver(p, expiration_mode="ZERO_DTE", min_premium=0.75)
+        contract = r.resolve("long", CURRENT_PRICE, now=NOW)
+        assert contract is None
+        assert "too cheap" in (r.last_failure_reason or "")
+
+    def test_accepts_at_floor(self):
+        p = MockOptionChainProvider(
+            expirations=[TODAY], chain=self._cheap_chain([5420], premium=0.80)
+        )
+        r = OptionChainResolver(p, expiration_mode="ZERO_DTE", min_premium=0.75)
+        contract = r.resolve("long", CURRENT_PRICE, now=NOW)
+        assert contract is not None
+        assert contract.premium == 0.80
+
+    def test_per_ticker_lower_floor_accepts_cheap(self):
+        """TSLA-style override: floor 0.40 accepts a $0.50 contract that the
+        global 0.75 floor would reject."""
+        p = MockOptionChainProvider(
+            expirations=[TODAY], chain=self._cheap_chain([5420], premium=0.50)
+        )
+        r = OptionChainResolver(p, expiration_mode="ZERO_DTE", min_premium=0.40)
+        contract = r.resolve("long", CURRENT_PRICE, now=NOW)
+        assert contract is not None
+        assert contract.premium == 0.50
+
+
+class TestOptionsConfigPerTickerMinPremium:
+    """Verify config-level per-ticker min_premium dict structure."""
+
+    def test_tsla_default_is_lower_than_global(self):
+        from icc.config import OptionsConfig
+        cfg = OptionsConfig()
+        # Global floor stays at 0.75
+        assert cfg.min_premium == 0.75
+        # TSLA override: $0.40 (Jun 1 retro — captures intraday tight-range signals)
+        assert cfg.per_ticker_min_premium.get("TSLA") == 0.40
+
+    def test_fallback_to_global_for_unlisted_ticker(self):
+        from icc.config import OptionsConfig
+        cfg = OptionsConfig()
+        effective = cfg.per_ticker_min_premium.get("SPY", cfg.min_premium)
+        assert effective == 0.75  # falls back to global
+
+
+# ---------------------------------------------------------------------------
 # MockOptionChainProvider
 # ---------------------------------------------------------------------------
 
