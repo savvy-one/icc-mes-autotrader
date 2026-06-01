@@ -313,6 +313,8 @@ class Trader:
                 logger.info("Regime veto: %s blocked in %s", direction, regime)
                 self.fsm.transition("invalidate")
                 self._emit("regime_veto", {"direction": direction, "regime": regime, **meta})
+                if hasattr(self.strategy, "record_regime_veto"):
+                    self.strategy.record_regime_veto()
                 return
 
         # Research gate (before risk — returns to FLAT, not RISK_BLOCKED)
@@ -356,6 +358,8 @@ class Trader:
             )
             print(f"[ICC] Option resolve FAILED — {reason} (will retry)", flush=True)
             logger.info("Option resolve failed — %s", reason)
+            if hasattr(self.strategy, "record_resolve_failure"):
+                self.strategy.record_resolve_failure()
             # Don't transition FSM — stay in ORB_ARMED to retry next candle
             return
         if contract is not None:
@@ -426,6 +430,7 @@ class Trader:
             from icc.core.orb_strategy import ORBStrategyEngine
             if isinstance(self.strategy, ORBStrategyEngine):
                 self.strategy.mark_trade_taken()
+                self.strategy.record_trade_entered()
 
             # Record purchase in settlement tracker
             if self._settlement is not None:
@@ -511,6 +516,8 @@ class Trader:
         pnl = self.positions.close_position(exit_price, commission)
         self._win_tracker.record(pnl)
         self.risk.update_pnl(pnl)
+        if hasattr(self.strategy, "record_trade_pnl"):
+            self.strategy.record_trade_pnl(pnl)
 
         valid_fsm_exits = ("stop_hit", "target_hit", "timeout_exit")
         fsm_reason = reason if reason in valid_fsm_exits else "exit"

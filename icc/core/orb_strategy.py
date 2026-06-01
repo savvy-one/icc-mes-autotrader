@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass, field
 from typing import Optional
 
 from icc.config import ORBConfig
@@ -11,6 +12,38 @@ from icc.core.strategy import Signal
 from icc.market.candle import CandleBuffer
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass
+class RangeOutcome:
+    """Per-range diagnostic record.
+
+    Captures what happened during one ORB range's armed window so we can tell
+    *why* a range failed to produce a trade. Jun 1 SPY exhausted all 3 re-ranges
+    without trading and the existing logs couldn't say whether breakouts even
+    fired or whether they all hit downstream gates.
+    """
+
+    range_num: int
+    high: float
+    low: float
+    long_breakouts_emitted: int = 0
+    short_breakouts_emitted: int = 0
+    resolve_failures: int = 0
+    regime_vetoes: int = 0
+    trade_entered: bool = False
+    trade_pnl: float = 0.0
+    expiration_reason: str = ""  # "traded" | "rerange" | "max_ranges" | "session_end"
+
+    def summary(self) -> str:
+        breakouts = self.long_breakouts_emitted + self.short_breakouts_emitted
+        return (
+            f"Range #{self.range_num} [{self.low:.2f}-{self.high:.2f}] "
+            f"({self.expiration_reason or 'open'}): "
+            f"breakouts={breakouts} (L={self.long_breakouts_emitted} S={self.short_breakouts_emitted}) "
+            f"resolve_fail={self.resolve_failures} regime_veto={self.regime_vetoes} "
+            f"entered={self.trade_entered} pnl=${self.trade_pnl:.2f}"
+        )
 
 
 class ORBStrategyEngine:
@@ -32,6 +65,8 @@ class ORBStrategyEngine:
         self._breakout_streak: int = 0  # consecutive bars beyond range (for confirmation)
         self._breakout_direction: str = ""  # "long" or "short"
         self._ranges_built: int = 0  # how many ranges built this session
+        self._current_outcome: Optional[RangeOutcome] = None
+        self._range_history: list[RangeOutcome] = []
 
     @property
     def range_height(self) -> float | None:
@@ -74,6 +109,49 @@ class ORBStrategyEngine:
         self._breakout_streak = 0
         self._breakout_direction = ""
         self._ranges_built = 0
+        self._current_outcome = None
+        self._range_history = []
+
+    # -- Range-outcome diagnostics ------------------------------------------
+
+    @property
+    def current_outcome(self) -> Optional[RangeOutcome]:
+        """The outcome record for the range currently armed (or None if not armed yet)."""
+        return self._current_outcome
+
+    @property
+    def range_history(self) -> list[RangeOutcome]:
+        """Finalized outcomes for all ranges built this session."""
+        return list(self._range_history)
+
+    def record_resolve_failure(self) -> None:
+        """Called by Trader when option resolution fails for a breakout entry."""
+        if self._current_outcome is not None:
+            self._current_outcome.resolve_failures += 1
+
+    def record_regime_veto(self) -> None:
+        """Called by Trader when the regime filter blocks a breakout entry."""
+        if self._current_outcome is not None:
+            self._current_outcome.regime_vetoes += 1
+
+    def record_trade_entered(self) -> None:
+        """Called by Trader when an entry order is filled for the current range."""
+        if self._current_outcome is not None:
+            self._current_outcome.trade_entered = True
+
+    def record_trade_pnl(self, pnl: float) -> None:
+        """Called by Trader when the trade for the current range exits."""
+        if self._current_outcome is not None:
+            self._current_outcome.trade_pnl += pnl
+
+    def _finalize_current_outcome(self, reason: str) -> None:
+        """Archive the current range outcome with its expiration reason and log."""
+        if self._current_outcome is None:
+            return
+        self._current_outcome.expiration_reason = reason
+        logger.info("ORB %s", self._current_outcome.summary())
+        self._range_history.append(self._current_outcome)
+        self._current_outcome = None
 
     def evaluate(self, state: FSMState, buf: CandleBuffer) -> Signal:
         """Produce a signal given current FSM state and candle buffer."""
@@ -133,6 +211,11 @@ class ORBStrategyEngine:
                 self._ranges_built, self._range_high, self._range_low, self._range_candle_count,
             )
             self._armed_bar_count = 0
+            self._current_outcome = RangeOutcome(
+                range_num=self._ranges_built,
+                high=self._range_high,
+                low=self._range_low,
+            )
             return Signal(
                 action="range_set",
                 reason=f"Opening range #{self._ranges_built}: {self._range_low:.2f}-{self._range_high:.2f}",
@@ -159,8 +242,10 @@ class ORBStrategyEngine:
                     "ORB range #%d expired — re-ranging (%d/%d max)",
                     self._ranges_built, self._ranges_built, self.config.max_ranges_per_session,
                 )
+                self._finalize_current_outcome("rerange")
                 self.re_range()
                 return Signal(action="range_expired_rerange", reason="ORB range expired — building new range")
+            self._finalize_current_outcome("max_ranges")
             return Signal(action="range_expired", reason="ORB range expired — no breakout (max ranges reached)")
 
         range_height = self._range_high - self._range_low
@@ -234,6 +319,8 @@ class ORBStrategyEngine:
                 return Signal(action="none", reason=f"Breakout confirming ({self._breakout_streak}/{needed})")
             entry = candle.close
             target = entry + target_distance
+            if self._current_outcome is not None:
+                self._current_outcome.long_breakouts_emitted += 1
             return Signal(
                 action="enter_long",
                 entry_price=entry,
@@ -251,6 +338,8 @@ class ORBStrategyEngine:
                 return Signal(action="none", reason=f"Breakdown confirming ({self._breakout_streak}/{needed})")
             entry = candle.close
             target = entry - target_distance
+            if self._current_outcome is not None:
+                self._current_outcome.short_breakouts_emitted += 1
             return Signal(
                 action="enter_short",
                 entry_price=entry,
