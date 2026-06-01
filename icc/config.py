@@ -118,6 +118,11 @@ class OptionsConfig(BaseModel):
     premium_trail_drop_pct: float = 0.15  # Exit when premium drops 15% from peak
     put_confidence_boost: float = 0.30  # Extra confidence required for PUT entries vs CALLs
     min_premium: float = 0.75  # Reject contracts < $0.75 (need margin for commission + movement)
+    # Skip entries within X% of the effective min_premium floor — entries right
+    # at the floor are structurally bad: the 20% premium_stop fires below the
+    # floor itself, leaving no room for the system to be wrong by even a tick.
+    # Jun 1 MSFT entered at $0.77 (floor $0.75); 20% stop fired at $0.62 in 3min for -$19.
+    min_premium_buffer_pct: float = 0.15
     expiration_guard_minutes: int = 15
     quantity: int = 1
     option_commission_per_side: float = 1.50

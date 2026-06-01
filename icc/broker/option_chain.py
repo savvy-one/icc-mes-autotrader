@@ -408,6 +408,7 @@ class OptionChainResolver:
         max_premium: float = 0.0,
         min_premium: float = 0.0,
         otm_fallback: bool = True,
+        min_premium_buffer_pct: float = 0.0,
     ) -> None:
         self._provider = provider
         self._underlying = underlying
@@ -419,7 +420,13 @@ class OptionChainResolver:
         self._last_failure_reason: str | None = None
         self._max_premium = max_premium
         self._min_premium = min_premium
+        self._min_premium_buffer_pct = min_premium_buffer_pct
         self._otm_fallback = otm_fallback
+
+    @property
+    def _effective_min_premium(self) -> float:
+        """Min premium floor lifted by the buffer — entries below this are rejected."""
+        return self._min_premium * (1.0 + self._min_premium_buffer_pct)
 
     # -- public API ---------------------------------------------------------
 
@@ -558,14 +565,24 @@ class OptionChainResolver:
             )
             return None
 
-        # Min premium floor — reject contracts too cheap (commission eats the edge)
-        if self._min_premium > 0 and premium < self._min_premium:
-            self._last_failure_reason = (
-                f"premium ${premium:.2f} < min ${self._min_premium:.2f} (too cheap)"
-            )
+        # Min premium floor — reject contracts too cheap (commission eats the edge).
+        # Buffer lifts the effective floor so entries at the raw floor don't fire —
+        # the 20% premium_stop would land below the floor and leave no room to be
+        # wrong by even a tick (Jun 1 MSFT: entered $0.77, stopped $0.62 in 3min).
+        eff_min = self._effective_min_premium
+        if self._min_premium > 0 and premium < eff_min:
+            if self._min_premium_buffer_pct > 0:
+                self._last_failure_reason = (
+                    f"premium ${premium:.2f} < effective min ${eff_min:.2f} "
+                    f"(raw min ${self._min_premium:.2f} + {self._min_premium_buffer_pct:.0%} buffer)"
+                )
+            else:
+                self._last_failure_reason = (
+                    f"premium ${premium:.2f} < min ${self._min_premium:.2f} (too cheap)"
+                )
             logger.warning(
-                "Premium $%.2f < min $%.2f for %s — skipping (too cheap)",
-                premium, self._min_premium, self._underlying,
+                "Premium $%.2f < effective min $%.2f for %s — skipping (too cheap)",
+                premium, eff_min, self._underlying,
             )
             return None
 
@@ -579,7 +596,7 @@ class OptionChainResolver:
                 otm = self._select_strike(candidates, strike_price, option_type, force_mode="OTM_1")
                 if otm is not None:
                     otm_premium = otm.get("ask") or otm.get("last") or 0.0
-                    if otm_premium >= self._min_premium and otm_premium <= self._max_premium:
+                    if otm_premium >= self._effective_min_premium and otm_premium <= self._max_premium:
                         selected = otm
                         premium = otm_premium
                         logger.info(
