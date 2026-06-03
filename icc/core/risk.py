@@ -144,8 +144,39 @@ class RiskEngine:
         # Not persisted — broker-derived transient state
         self.state.open_positions = count
 
+    def is_killed(self) -> bool:
+        """Killed-flag accessor that re-reads from DB to catch sibling kills.
+
+        Lumibot's setup flow can create multiple RiskEngine instances within
+        one process (each `initialize()` call constructs a fresh one). When
+        one sibling persists `killed=True`, the others' in-memory `state.killed`
+        stays False and they keep trading. This rehydrate closes that gap.
+        """
+        self._rehydrate_kill_state()
+        return self.state.killed
+
+    def _rehydrate_kill_state(self) -> None:
+        """Re-read killed / pre_kill / daily_pnl from DB. No-op without db_session.
+
+        Only syncs the fields that can change another instance's gating decision.
+        Timestamps and counters stay as in-memory authority for this instance —
+        they aren't safety-critical and the sibling-write race is harmless there.
+        """
+        if self._db is None:
+            return
+        try:
+            from icc.db.models import RiskStateRecord
+            row = self._db.get(RiskStateRecord, self._today())
+            if row is not None:
+                self.state.killed = bool(row.killed)
+                self.state.pre_kill_triggered = bool(row.pre_kill_triggered)
+                self.state.daily_pnl = row.daily_pnl
+        except Exception as e:
+            logger.warning("RiskState rehydrate failed: %s", e)
+
     def check_kill_switch(self) -> bool:
         """Returns True if kill switch should activate."""
+        self._rehydrate_kill_state()
         if abs(self.state.daily_pnl) >= self._kill_cap and self.state.daily_pnl < 0:
             if not self.state.killed:
                 self.state.killed = True
@@ -169,6 +200,7 @@ class RiskEngine:
             trade_cost: Estimated cost of the trade (for settlement check).
                         Pass 0.0 to skip settlement check (backward-compatible).
         """
+        self._rehydrate_kill_state()
         if self.state.killed:
             return False, "Kill switch active"
 
