@@ -43,6 +43,45 @@ class ICCLumibotStrategy(Strategy):
     }
 
     def initialize(self):
+        """Lumibot lifecycle hook. Idempotent — re-entries reuse existing state.
+
+        Lumibot can call initialize() multiple times during a single process
+        (broker setup probe, watchdog restart, then live trading). Each call
+        previously created a fresh RiskEngine + Trader set, causing the Jun 3
+        kill-switch bypass: a kill on one instance didn't propagate to siblings.
+        Re-entry now skips the heavy setup and reuses the existing instances.
+        """
+        if getattr(self, "_initialized", False):
+            self._handle_reinit_attempt()
+            return
+        self._do_initialize()
+        self._init_params_snapshot = self._snapshot_params()
+        self._initialized = True
+
+    def _snapshot_params(self) -> dict:
+        """Capture stable parameters to detect changes on re-init."""
+        return {
+            "instrument_type": self.parameters.get("instrument_type"),
+            "option_underlying": self.parameters.get("option_underlying"),
+            "strategy_name": self.parameters.get("strategy_name"),
+            "tickers": tuple(self.parameters.get("tickers") or ()),
+        }
+
+    def _handle_reinit_attempt(self) -> None:
+        """Log re-init attempts and warn loudly if parameters changed."""
+        params_now = self._snapshot_params()
+        if params_now != getattr(self, "_init_params_snapshot", None):
+            logger.warning(
+                "ICCLumibotStrategy.initialize() called again with different parameters "
+                "— reusing existing setup to keep RiskEngine state stable. "
+                "Restart the process for a true reinit. previous=%r new=%r",
+                getattr(self, "_init_params_snapshot", None), params_now,
+            )
+        n = len(getattr(self, "_tickers", []))
+        print(f"[ICC] initialize() re-call ignored — reusing {n} existing trader(s)", flush=True)
+
+    def _do_initialize(self):
+        """Heavy one-time setup. Wrapped by initialize()'s idempotency guard."""
         self.sleeptime = "1M"  # 1-minute iteration
         # MES futures asset (for IB candle attempts in single-ticker/futures mode)
         front_exp = self._front_month_expiration()
