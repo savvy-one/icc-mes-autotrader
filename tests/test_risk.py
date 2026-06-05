@@ -160,6 +160,76 @@ class TestRiskEnginePersistence:
         assert e.state.daily_pnl == -30.0
         assert e.state.trade_count == 1
 
+
+class TestRiskEngineSiblingKill:
+    """Multiple RiskEngine instances in the same process must see each others'
+    kills via the DB. Jun 3 2026 bug: Lumibot setup flow created 4 separate
+    RiskEngine instances. TSLA loss killed one; siblings kept trading."""
+
+    def _cfg(self):
+        return RiskConfig(account_size=500.0, max_trades_per_session=10)
+
+    def test_sibling_kill_visible_via_is_killed(self, db_session):
+        """A kill set on one engine must be visible to a sibling via is_killed()."""
+        today = "2026-06-03"
+        e1 = RiskEngine(self._cfg(), db_session=db_session, today_provider=lambda: today)
+        e2 = RiskEngine(self._cfg(), db_session=db_session, today_provider=lambda: today)
+        # Both start clean
+        assert not e1.is_killed()
+        assert not e2.is_killed()
+
+        # e1 takes the loss and trips the kill switch
+        e1.update_pnl(-150.0)
+        assert e1.check_kill_switch() is True
+        assert e1.state.killed is True
+
+        # e2's in-memory state was never touched, BUT is_killed() should rehydrate
+        # and pick up e1's persisted kill flag.
+        assert e2.is_killed() is True
+
+    def test_sibling_kill_blocks_can_open_trade(self, db_session):
+        """can_open_trade() on sibling must respect another instance's kill."""
+        today = "2026-06-03"
+        e1 = RiskEngine(self._cfg(), db_session=db_session, today_provider=lambda: today)
+        e2 = RiskEngine(self._cfg(), db_session=db_session, today_provider=lambda: today)
+
+        e1.update_pnl(-150.0)
+        e1.check_kill_switch()
+
+        allowed, reason = e2.can_open_trade()
+        assert not allowed
+        assert "Kill switch" in reason
+
+    def test_sibling_check_kill_switch_fires_independently(self, db_session):
+        """A sibling that hasn't had pnl updated locally still trips when DB pnl exceeds cap."""
+        today = "2026-06-03"
+        e1 = RiskEngine(self._cfg(), db_session=db_session, today_provider=lambda: today)
+        e2 = RiskEngine(self._cfg(), db_session=db_session, today_provider=lambda: today)
+
+        # e1 records the loss, but stops short of calling check_kill_switch.
+        e1.update_pnl(-150.0)
+        assert not e1.state.killed  # only update_pnl ran
+
+        # e2's check_kill_switch rehydrates daily_pnl from DB and trips the switch.
+        assert e2.check_kill_switch() is True
+        assert e2.state.killed is True
+
+    def test_is_killed_without_db_returns_in_memory_flag(self):
+        """Backward compat: no db_session means is_killed() == state.killed."""
+        e = RiskEngine(self._cfg())  # no db
+        assert e.is_killed() is False
+        e.state.killed = True
+        assert e.is_killed() is True
+
+    def test_rehydrate_does_not_overwrite_when_db_row_missing(self, db_session):
+        """If DB has no row for today, rehydrate is a no-op (no row to read)."""
+        today = "2026-06-03"
+        e = RiskEngine(self._cfg(), db_session=db_session, today_provider=lambda: today)
+        # No persist yet — no row in DB
+        e.state.killed = True  # set in-memory (would normally be set by check_kill_switch)
+        # is_killed should NOT reset the in-memory flag just because DB has no row
+        assert e.is_killed() is True
+
     def test_cooldown_blocks(self, engine):
         engine.update_pnl(-10.0)
         # Consecutive losses = 1, under max, but cooldown active
