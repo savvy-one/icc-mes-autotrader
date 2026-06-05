@@ -238,13 +238,22 @@ class Trader:
                     self._exit_position(current_premium, "premium_trail_stop")
                     return
 
-            # Premium stop: exit if premium drops by premium_stop_pct from entry
-            stop_pct = self.config.options.premium_stop_pct
+            # Premium stop: exit if premium drops by premium_stop_pct from entry.
+            # 0DTE contracts use a tighter stop — no time-value cushion to absorb
+            # an underlying move, so a 1% spot move can shred 50%+ of premium
+            # between polls (Jun 3 & Jun 5 TSLA disasters).
+            is_zero_dte = contract.expiration == candle.timestamp.date()
+            stop_pct = (
+                self.config.options.premium_stop_pct_0dte
+                if is_zero_dte
+                else self.config.options.premium_stop_pct
+            )
             pnl_pct = (current_premium - pos.entry_premium) / pos.entry_premium
             if pnl_pct <= -stop_pct:
                 logger.info(
-                    "Premium stop: dropped %.1f%% (threshold %.1f%%)",
+                    "Premium stop: dropped %.1f%% (threshold %.1f%%, %s)",
                     abs(pnl_pct) * 100, stop_pct * 100,
+                    "0DTE" if is_zero_dte else "non-0DTE",
                 )
                 self._exit_position(current_premium, "premium_stop")
                 return
