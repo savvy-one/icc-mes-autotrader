@@ -129,6 +129,11 @@ class OptionsConfig(BaseModel):
     regime_filter_ema_period: int = 9              # EMA period (days) — fast signal to match ORB timeframe
     regime_filter_neutral_band_pct: float = 0.5    # % around EMA where both directions allowed
     regime_filter_refresh_minutes: int = 30        # How often to recompute regime
+    # Block all entries when SPY is within ±neutral_band_pct of its EMA.
+    # Jun 3 (-$147) and Jun 5 (-$93) both occurred on neutral-regime days where
+    # the original "allow both directions" let TSLA fast-move premium stops eat
+    # the daily budget. Neutral days lack the directional edge ORB needs.
+    regime_filter_block_neutral: bool = True
     per_ticker_max_premium: dict[str, float] = Field(default_factory=lambda: {
         "SPY":  2.50,
         "QQQ":  3.50,

@@ -33,6 +33,7 @@ class RegimeFilter:
         refresh_minutes: int = 30,
         price_provider=None,
         ema_provider=None,
+        block_neutral: bool = True,
     ):
         self._symbol = symbol
         self._ema_period = ema_period
@@ -40,6 +41,7 @@ class RegimeFilter:
         self._refresh_secs = refresh_minutes * 60
         self._price_provider = price_provider or _yf_price
         self._ema_provider = ema_provider or _yf_ema
+        self._block_neutral = block_neutral
         self._cached: Regime | None = None
         self._cached_at: float = 0.0
         self._cached_meta: dict | None = None
@@ -93,11 +95,16 @@ class RegimeFilter:
         direction: "long" (CALL) or "short" (PUT).
         - Uptrend: long allowed, short blocked.
         - Downtrend: short allowed, long blocked.
-        - Neutral: both allowed.
+        - Neutral: blocked when block_neutral=True (default), else both allowed.
+
+        Why neutral defaults to blocked: Jun 3 (-$147) and Jun 5 (-$93) both
+        happened in neutral regime where the original "allow both" let TSLA
+        fast-move premium stops eat the daily budget. Neutral days have no
+        directional edge for ORB to lean on.
         """
         regime = self.current_regime()
         if regime == "neutral":
-            return True
+            return not self._block_neutral
         if direction == "long":
             return regime == "uptrend"
         if direction == "short":

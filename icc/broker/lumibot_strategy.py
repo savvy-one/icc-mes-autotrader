@@ -170,6 +170,7 @@ class ICCLumibotStrategy(Strategy):
                 ema_period=config.options.regime_filter_ema_period,
                 neutral_band_pct=config.options.regime_filter_neutral_band_pct,
                 refresh_minutes=config.options.regime_filter_refresh_minutes,
+                block_neutral=config.options.regime_filter_block_neutral,
             )
 
         # Create one Trader per ticker
