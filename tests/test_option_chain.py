@@ -334,3 +334,58 @@ class TestMockProvider:
         assert p.get_option_expirations("MES") == []
         p.set_expirations(EXPIRATIONS)
         assert p.get_option_expirations("MES") == EXPIRATIONS
+
+
+class TestMinDaysToExpiry:
+    """min_days_to_expiry excludes 0/1-DTE — the 0DTE gamma behind the gap losses."""
+
+    def test_zero_dte_blocked_when_min_dte_set(self, provider):
+        # ZERO_DTE would normally pick TODAY; min_dte=2 forces the next eligible expiry
+        r = OptionChainResolver(provider, expiration_mode="ZERO_DTE", min_days_to_expiry=2)
+        c = r.resolve("long", CURRENT_PRICE, now=NOW)
+        assert c is not None
+        assert c.expiration == WEEKLY_EXP
+        assert c.expiration != TODAY
+
+    def test_weekly_skips_today_with_min_dte(self, provider):
+        r = OptionChainResolver(provider, expiration_mode="WEEKLY", min_days_to_expiry=2)
+        c = r.resolve("long", CURRENT_PRICE, now=NOW)
+        assert c is not None
+        assert c.expiration == WEEKLY_EXP  # 7 days out, satisfies min_dte
+
+    def test_default_min_dte_zero_still_picks_today(self, provider):
+        # Backward-compatible: no min_dte -> 0DTE behavior unchanged
+        r = OptionChainResolver(provider, expiration_mode="ZERO_DTE")
+        c = r.resolve("long", CURRENT_PRICE, now=NOW)
+        assert c.expiration == TODAY
+
+    def test_no_eligible_expiry_returns_none(self):
+        # Only today available + min_dte=2 -> nothing eligible
+        p = MockOptionChainProvider(expirations=[TODAY], chain=CHAIN)
+        r = OptionChainResolver(p, expiration_mode="WEEKLY", min_days_to_expiry=2)
+        assert r.resolve("long", CURRENT_PRICE, now=NOW) is None
+
+
+class TestOtmFallbackDisabled:
+    """otm_fallback=False skips when ATM exceeds the premium cap (instead of buying OTM)."""
+
+    def test_skips_when_atm_over_cap_and_fallback_off(self, provider):
+        # ATM premium ~5.0 > max 1.0; fallback off -> skip
+        r = OptionChainResolver(
+            provider, expiration_mode="ZERO_DTE",
+            max_premium=1.0, otm_fallback=False,
+        )
+        assert r.resolve("long", CURRENT_PRICE, now=NOW) is None
+        assert "max" in (r.last_failure_reason or "")
+
+    def test_fallback_on_would_try_otm(self, provider):
+        # Same setup but fallback on -> attempts OTM (contrast case)
+        r = OptionChainResolver(
+            provider, expiration_mode="ZERO_DTE",
+            max_premium=1.0, min_premium=0.0, otm_fallback=True,
+        )
+        # OTM_1 CALL above 5420 is cheaper; may resolve or fail on range, but must not
+        # be the ATM contract over the cap.
+        c = r.resolve("long", CURRENT_PRICE, now=NOW)
+        if c is not None:
+            assert c.premium <= 1.0

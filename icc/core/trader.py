@@ -302,7 +302,10 @@ class Trader:
         # May 2026 data: CALLs in downtrend caused most losing days.
         if self._regime_filter is not None and self.config.options.regime_filter_enabled:
             direction = "long" if signal.action == "enter_long" else "short"
-            if not self._regime_filter.allows(direction):
+            block_neutral = getattr(self.config.options, "regime_filter_block_neutral", False)
+            # Block on direction mismatch, OR on neutral when block_neutral is set —
+            # neutral days (Jun 3 & Jun 5) had no protection and ate the budget.
+            if self._regime_filter.blocks(direction, block_neutral=block_neutral):
                 regime = self._regime_filter.current_regime()
                 meta = self._regime_filter.last_meta or {}
                 print(
@@ -362,8 +365,18 @@ class Trader:
         if contract is not None:
             print(f"[ICC] Option resolved: {contract.underlying} {contract.strike} {contract.option_type} exp={contract.expiration} premium=${contract.premium:.2f}", flush=True)
 
+        # Worst-case loss for a long option = full premium debit (expires worthless).
+        # Passing it lets the risk engine veto any single trade that could blow past
+        # the daily kill cap on its own — the protection the polled premium_stop can't
+        # give against one-poll gaps (Jun 3/5/8).
+        max_loss = (
+            contract.premium * contract.multiplier * self.config.options.quantity
+            if contract is not None
+            else 0.0
+        )
+
         # Risk gate (includes settlement check if trade_cost > 0)
-        allowed, reason = self.risk.can_open_trade(trade_cost=trade_cost)
+        allowed, reason = self.risk.can_open_trade(trade_cost=trade_cost, max_loss=max_loss)
         if not allowed:
             print(f"[ICC] Risk VETO: {reason} (will retry)", flush=True)
             logger.info("Risk veto: %s", reason)

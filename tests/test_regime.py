@@ -105,3 +105,32 @@ class TestRegimeCaching:
         f.current_regime()
         assert call_count["price"] == 1  # cached after first call
         assert call_count["ema"] == 1
+
+
+class TestRegimeBlocks:
+    """blocks() — inverse of allows() plus optional neutral veto (PR #9)."""
+
+    def test_uptrend_blocks_short_allows_long(self):
+        f = make_filter(price=410.0, ema=400.0)  # uptrend
+        assert f.blocks("short") is True
+        assert f.blocks("long") is False
+
+    def test_downtrend_blocks_long_allows_short(self):
+        f = make_filter(price=390.0, ema=400.0)  # downtrend
+        assert f.blocks("long") is True
+        assert f.blocks("short") is False
+
+    def test_neutral_allowed_by_default(self):
+        f = make_filter(price=400.0, ema=400.0)  # neutral
+        assert f.blocks("long") is False
+        assert f.blocks("short") is False
+
+    def test_neutral_blocked_when_block_neutral_set(self):
+        f = make_filter(price=400.0, ema=400.0)  # neutral
+        assert f.blocks("long", block_neutral=True) is True
+        assert f.blocks("short", block_neutral=True) is True
+
+    def test_block_neutral_does_not_affect_trending_days(self):
+        up = make_filter(price=410.0, ema=400.0)
+        assert up.blocks("long", block_neutral=True) is False  # aligned long still allowed
+        assert up.blocks("short", block_neutral=True) is True

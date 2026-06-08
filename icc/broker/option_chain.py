@@ -408,6 +408,7 @@ class OptionChainResolver:
         max_premium: float = 0.0,
         min_premium: float = 0.0,
         otm_fallback: bool = True,
+        min_days_to_expiry: int = 0,
     ) -> None:
         self._provider = provider
         self._underlying = underlying
@@ -420,6 +421,7 @@ class OptionChainResolver:
         self._max_premium = max_premium
         self._min_premium = min_premium
         self._otm_fallback = otm_fallback
+        self._min_dte = max(0, min_days_to_expiry)
 
     # -- public API ---------------------------------------------------------
 
@@ -649,14 +651,17 @@ class OptionChainResolver:
 
     def _resolve_expiration(self, now: datetime) -> date | None:
         today = now.date()
+        # Earliest acceptable expiry. min_dte>0 excludes 0/1-DTE entirely — the
+        # 0DTE gamma that produced the 51-72% one-poll premium gaps (Jun 3/5/8).
+        min_date = today + timedelta(days=self._min_dte)
         expirations = self._provider.get_option_expirations(self._underlying)
-        future_exps = sorted(e for e in expirations if e >= today)
+        future_exps = sorted(e for e in expirations if e >= min_date)
 
         if not future_exps:
             return None
 
         if self._expiration_mode == "ZERO_DTE":
-            # Prefer today if available, else nearest
+            # Prefer today if eligible (only when min_dte == 0), else nearest
             if today in future_exps:
                 return today
             return future_exps[0]

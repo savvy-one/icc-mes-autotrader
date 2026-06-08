@@ -193,12 +193,21 @@ class RiskEngine:
             return True
         return False
 
-    def can_open_trade(self, trade_cost: float = 0.0) -> tuple[bool, str]:
+    def remaining_kill_budget(self) -> float:
+        """Dollars of loss left before the daily kill cap trips."""
+        loss_so_far = max(0.0, -self.state.daily_pnl)
+        return self._kill_cap - loss_so_far
+
+    def can_open_trade(self, trade_cost: float = 0.0, max_loss: float = 0.0) -> tuple[bool, str]:
         """Check all risk rules. Returns (allowed, reason).
 
         Args:
             trade_cost: Estimated cost of the trade (for settlement check).
                         Pass 0.0 to skip settlement check (backward-compatible).
+            max_loss: Worst-case loss of this single trade (e.g. premium*multiplier*qty
+                      for a long option that expires worthless). When > 0, the trade is
+                      vetoed if it could push the day past the kill cap on its own. This
+                      is the guarantee the polled premium_stop cannot provide against gaps.
         """
         self._rehydrate_kill_state()
         if self.state.killed:
@@ -209,6 +218,14 @@ class RiskEngine:
 
         if self.check_pre_kill():
             return False, "Pre-kill threshold breached — no new entries"
+
+        if max_loss > 0:
+            remaining = self.remaining_kill_budget()
+            if max_loss > remaining:
+                return False, (
+                    f"Per-trade risk ${max_loss:.0f} exceeds remaining kill budget "
+                    f"${remaining:.0f} (cap ${self._kill_cap:.0f})"
+                )
 
         if self.state.trade_count >= self.config.max_trades_per_session:
             return False, f"Max trades ({self.config.max_trades_per_session}) reached"
