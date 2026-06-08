@@ -118,25 +118,29 @@ class OptionsConfig(BaseModel):
     premium_trail_drop_pct: float = 0.15  # Exit when premium drops 15% from peak
     put_confidence_boost: float = 0.30  # Extra confidence required for PUT entries vs CALLs
     min_premium: float = 0.75  # Reject contracts < $0.75 (need margin for commission + movement)
+    min_days_to_expiry: int = 2  # Never trade 0/1 DTE — 0DTE gamma drove the 51-72% one-poll gaps
     expiration_guard_minutes: int = 15
     quantity: int = 1
     option_commission_per_side: float = 1.50
     cash_settled_underlyings: list[str] = ["SPX"]  # No T+1 delay for these
-    max_premium: float = 1.50  # Reject contracts with premium > $1.50 (caps per-trade risk)
-    otm_fallback: bool = True  # If ATM premium > max_premium, try OTM_1 strike
+    max_premium: float = 1.00  # Reject premium > $1.00 ($100 worst-case < $150 kill cap)
+    otm_fallback: bool = False  # OTM fallback was the Jun 3/8 disaster entry path — skip instead
     regime_filter_enabled: bool = True            # Block CALLs in downtrend, PUTs in uptrend
+    regime_filter_block_neutral: bool = True       # Also block entries on neutral regime (Jun 3/5 disasters)
     regime_filter_symbol: str = "SPY"              # Reference symbol for market regime
     regime_filter_ema_period: int = 9              # EMA period (days) — fast signal to match ORB timeframe
     regime_filter_neutral_band_pct: float = 0.5    # % around EMA where both directions allowed
     regime_filter_refresh_minutes: int = 30        # How often to recompute regime
+    # All capped at $1.00 so one contract's worst-case loss ($100) stays under the
+    # $150 kill cap. The hard per-trade veto in RiskEngine enforces this regardless.
     per_ticker_max_premium: dict[str, float] = Field(default_factory=lambda: {
-        "SPY":  2.50,
-        "QQQ":  3.50,
-        "TSLA": 3.50,
-        "META": 3.50,
-        "NVDA": 3.50,
-        "AMZN": 1.50,
-        "MSFT": 2.00,
+        "SPY":  1.00,
+        "QQQ":  1.00,
+        "TSLA": 1.00,
+        "META": 1.00,
+        "NVDA": 1.00,
+        "AMZN": 1.00,
+        "MSFT": 1.00,
     })
 
 

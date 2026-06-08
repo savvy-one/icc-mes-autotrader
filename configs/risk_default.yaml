@@ -1,4 +1,4 @@
-account_size: 500.0
+account_size: 750.0   # real balance ~$243 (icc_live.db) + $500 recapitalization (2026-06-08, paper)
 daily_loss_kill_pct: 0.20
 daily_loss_prekill_pct: 0.18
 max_trades_per_session: 8

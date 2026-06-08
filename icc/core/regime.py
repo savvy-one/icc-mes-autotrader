@@ -104,6 +104,22 @@ class RegimeFilter:
             return regime == "downtrend"
         return True
 
+    def blocks(self, direction: str, block_neutral: bool = False) -> bool:
+        """True if an entry in `direction` should be vetoed under the current regime.
+
+        Inverse of :meth:`allows`, plus an optional neutral veto: when
+        ``block_neutral`` is set, neutral days are blocked entirely. Neutral days
+        (Jun 3 & Jun 5 2026) had no directional protection and ate the budget.
+        """
+        regime = self.current_regime()
+        if regime == "neutral":
+            return bool(block_neutral)
+        if direction == "long":
+            return regime != "uptrend"
+        if direction == "short":
+            return regime != "downtrend"
+        return False
+
     @property
     def last_meta(self) -> dict | None:
         """Most recent classification metadata (price/ema/deviation) for logging."""

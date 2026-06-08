@@ -2,6 +2,7 @@ instrument_type: "FUTURES"   # FUTURES or OPTIONS
 underlying: "MES"            # MES, SPX, SPY, ES
 strike_mode: "ATM"           # ATM, OTM_1, DELTA
 expiration_mode: "WEEKLY"    # ZERO_DTE, WEEKLY, MONTHLY
+min_days_to_expiry: 2        # Never trade 0/1 DTE — 0DTE gamma drove the 51-72% one-poll gaps (Jun 3/5/8)
 premium_stop_pct: 0.20       # Exit if premium drops 20% (was 30%; May 2026 data: every premium_stop exit was a loser, avg -$59)
 premium_trail_trigger_pct: 0.15  # Activate trail after 15% gain
 premium_trail_drop_pct: 0.15     # Exit on 15% drop from peak
@@ -12,5 +13,6 @@ quantity: 1
 option_commission_per_side: 1.50
 cash_settled_underlyings:
   - "SPX"
-max_premium: 1.50            # Max premium per contract ($1.50 = $150 risk)
-otm_fallback: true           # If ATM > max_premium, try OTM_1
+max_premium: 1.00            # Max premium/contract ($1.00*100 = $100 worst-case, < $150 kill cap)
+otm_fallback: false          # Skip if ATM > max_premium — OTM fallback was the Jun 3/8 disaster entry path
+regime_filter_block_neutral: true  # Block entries on neutral regime (Jun 3 & Jun 5 were both neutral)

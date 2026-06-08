@@ -254,3 +254,40 @@ class TestRiskEngineSiblingKill:
     def test_slippage_sell(self, engine):
         price = engine.apply_slippage(100.0, "SELL")
         assert price == 99.75
+
+
+class TestPerTradeRiskCap:
+    """Hard per-trade veto: one trade can't push the day past the kill cap."""
+
+    def _engine(self):
+        # $750 account, 20% kill -> $150 kill cap
+        return RiskEngine(RiskConfig(account_size=750.0, daily_loss_kill_pct=0.20))
+
+    def test_remaining_budget_starts_at_kill_cap(self):
+        assert self._engine().remaining_kill_budget() == pytest.approx(150.0)
+
+    def test_trade_within_budget_allowed(self):
+        allowed, _ = self._engine().can_open_trade(max_loss=100.0)
+        assert allowed is True
+
+    def test_trade_exceeding_cap_vetoed(self):
+        allowed, reason = self._engine().can_open_trade(max_loss=200.0)
+        assert allowed is False
+        assert "exceeds remaining kill budget" in reason
+
+    def test_budget_shrinks_after_loss(self):
+        e = self._engine()
+        # Set pnl directly to isolate the budget math from the post-loss cooldown gate
+        e.state.daily_pnl = -100.0        # $50 budget left
+        assert e.remaining_kill_budget() == pytest.approx(50.0)
+        assert e.can_open_trade(max_loss=100.0)[0] is False   # 100 > 50 -> veto
+        assert e.can_open_trade(max_loss=40.0)[0] is True     # 40 <= 50 -> ok
+
+    def test_zero_max_loss_skips_check(self):
+        # Backward-compatible: max_loss=0 (futures) never triggers the per-trade veto
+        assert self._engine().can_open_trade(max_loss=0.0)[0] is True
+
+    def test_today_nvda_trade_would_be_vetoed(self):
+        # Jun 8: NVDA 205P at $2.33 -> $233 worst-case > $150 cap. Now blocked pre-entry.
+        allowed, _ = self._engine().can_open_trade(max_loss=2.33 * 100)
+        assert allowed is False
