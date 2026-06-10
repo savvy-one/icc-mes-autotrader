@@ -93,6 +93,22 @@ class EconomicCalendar:
 
         return CalendarState(in_blackout=False, confidence_mult=1.0)
 
+    def high_impact_on(self, now: Optional[datetime] = None) -> Optional[CalendarEvent]:
+        """Return a high-impact event occurring on the same calendar date as `now`.
+
+        Used for whole-day sit-outs: most releases (CPI/PPI/NFP) print pre-market,
+        so a blackout window misses them, but the date still carries elevated
+        volatility/trend for the whole session. Compares dates in the same naive
+        local timezone the timestamps are stored in (PT on this machine).
+        """
+        if now is None:
+            now = datetime.now()
+        today = now.date()
+        for event in self._events:
+            if event.impact == "high" and event.timestamp.date() == today:
+                return event
+        return None
+
     @property
     def event_count(self) -> int:
         return len(self._events)

@@ -10,6 +10,10 @@ class ResearchConfig(BaseModel):
     min_confidence: float = 0.4
     # Calendar
     calendar_file: str = "data/econ_calendar.json"
+    # Sit out entire days that carry a high-impact release (CPI/PPI/FOMC/NFP).
+    # Most prints land pre-market (5:30 PT), an hour before the open, so a blackout
+    # window can't help — but they set the day's volatility/trend. Skip the whole day.
+    skip_high_impact_event_days: bool = True
     # ATR regime
     atr_lookback: int = 100
     atr_extreme_pct: float = 0.90  # above 90th percentile = extreme

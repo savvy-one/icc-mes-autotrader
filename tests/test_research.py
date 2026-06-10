@@ -279,3 +279,59 @@ class TestResearchAgent:
         agent = ResearchAgent(config)
         snapshot = agent.get_snapshot()
         assert snapshot["status"] == "no_assessment"
+
+
+class TestHighImpactEventDay:
+    """Whole-day sit-out on high-impact event days (CPI/PPI/FOMC/NFP)."""
+
+    def _cal(self):
+        f = tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False)
+        json.dump({"events": [
+            {"name": "CPI Release (May)", "type": "CPI",
+             "timestamp": "2026-06-10T05:30:00", "impact": "high"},
+            {"name": "Initial Jobless Claims", "type": "JOBLESS_CLAIMS",
+             "timestamp": "2026-06-11T05:30:00", "impact": "medium"},
+        ]}, f)
+        f.flush()
+        return f.name
+
+    def test_high_impact_on_matches_date_even_premarket(self):
+        path = self._cal()
+        cal = EconomicCalendar(path)
+        # 10:00 PT, hours after the 05:30 pre-market CPI print — still flagged
+        ev = cal.high_impact_on(datetime(2026, 6, 10, 10, 0))
+        assert ev is not None and ev.event_type == "CPI"
+        os.unlink(path)
+
+    def test_high_impact_on_ignores_medium_impact(self):
+        path = self._cal()
+        cal = EconomicCalendar(path)
+        # 6/11 has only a medium jobless-claims event -> not a sit-out day
+        assert cal.high_impact_on(datetime(2026, 6, 11, 10, 0)) is None
+        os.unlink(path)
+
+    def test_high_impact_on_normal_day_is_none(self):
+        path = self._cal()
+        cal = EconomicCalendar(path)
+        assert cal.high_impact_on(datetime(2026, 6, 12, 10, 0)) is None
+        os.unlink(path)
+
+    def test_agent_vetoes_event_day(self):
+        path = self._cal()
+        config = ResearchConfig(calendar_file=path, skip_high_impact_event_days=True)
+        agent = ResearchAgent(config)
+        buf = _make_buffer()
+        allowed, reason, conf = agent.assess_entry(buf, "long", datetime(2026, 6, 10, 10, 0))
+        assert not allowed
+        assert conf == 0.0
+        assert "event day" in reason.lower()
+        os.unlink(path)
+
+    def test_agent_allows_event_day_when_disabled(self):
+        path = self._cal()
+        config = ResearchConfig(calendar_file=path, skip_high_impact_event_days=False)
+        agent = ResearchAgent(config)
+        buf = _make_buffer()
+        allowed, _, _ = agent.assess_entry(buf, "long", datetime(2026, 6, 10, 10, 0))
+        assert allowed  # flag off -> trades normally
+        os.unlink(path)

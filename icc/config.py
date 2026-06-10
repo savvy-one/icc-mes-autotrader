@@ -94,6 +94,7 @@ class ResearchConfig(BaseModel):
     enabled: bool = True
     min_confidence: float = 0.4
     calendar_file: str = "data/econ_calendar.json"
+    skip_high_impact_event_days: bool = True  # Sit out CPI/PPI/FOMC/NFP days entirely
     atr_lookback: int = 100
     atr_extreme_pct: float = 0.90
     atr_low_pct: float = 0.20
