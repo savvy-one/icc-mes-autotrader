@@ -83,6 +83,23 @@ class ResearchAgent:
             logger.info("Research VETO: %s", reason)
             return False, reason, 0.0
 
+        # 1b. High-impact event day (hard veto) — sit out the whole session on
+        # CPI/PPI/FOMC/NFP days. These mostly print pre-market so the blackout
+        # window above misses them, but the day carries elevated volatility.
+        if self.config.skip_high_impact_event_days and self._calendar is not None:
+            event = self._calendar.high_impact_on(now)
+            if event is not None:
+                reason = f"High-impact event day: {event.event_type} ({event.name})"
+                self._last_context = MarketContext(
+                    allowed=False,
+                    confidence=0.0,
+                    reason=reason,
+                    calendar=cal_state,
+                    regime=None,
+                )
+                logger.info("Research VETO: %s", reason)
+                return False, reason, 0.0
+
         # 2. Regime assessment (soft confidence)
         regime_state = self._regime.assess(buffer, signal_direction, now) if self._regime else None
         confidence = regime_state.confidence_mult if regime_state else 1.0
