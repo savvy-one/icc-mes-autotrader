@@ -322,6 +322,72 @@ class TestEdgeCases:
 # MockOptionChainProvider
 # ---------------------------------------------------------------------------
 
+class TestMinPremiumBuffer:
+    """Verify min_premium_buffer_pct lifts the effective floor."""
+
+    def _chain_at_price(self, premium):
+        return [{
+            "strike": 5420, "option_type": "CALL",
+            "ask": premium, "last": premium, "bid": premium - 0.05,
+        }, {
+            "strike": 5420, "option_type": "PUT",
+            "ask": premium, "last": premium, "bid": premium - 0.05,
+        }]
+
+    def test_at_raw_floor_rejected_with_buffer(self):
+        """Entry exactly at $0.75 floor is rejected when buffer=15%."""
+        p = MockOptionChainProvider(expirations=[TODAY], chain=self._chain_at_price(0.75))
+        r = OptionChainResolver(
+            p, expiration_mode="ZERO_DTE",
+            min_premium=0.75, min_premium_buffer_pct=0.15,
+        )
+        contract = r.resolve("long", CURRENT_PRICE, now=NOW)
+        assert contract is None
+        assert "effective min" in (r.last_failure_reason or "")
+        assert "15%" in (r.last_failure_reason or "")
+
+    def test_msft_jun1_edge_entry_rejected(self):
+        """$0.77 entry above $0.75 floor — degenerate per Jun 1 MSFT loss."""
+        p = MockOptionChainProvider(expirations=[TODAY], chain=self._chain_at_price(0.77))
+        r = OptionChainResolver(
+            p, expiration_mode="ZERO_DTE",
+            min_premium=0.75, min_premium_buffer_pct=0.15,
+        )
+        # effective floor = 0.75 * 1.15 = $0.8625 > $0.77
+        contract = r.resolve("long", CURRENT_PRICE, now=NOW)
+        assert contract is None
+
+    def test_above_buffered_floor_accepted(self):
+        """$0.90 entry > effective floor $0.8625 — accepted."""
+        p = MockOptionChainProvider(expirations=[TODAY], chain=self._chain_at_price(0.90))
+        r = OptionChainResolver(
+            p, expiration_mode="ZERO_DTE",
+            min_premium=0.75, min_premium_buffer_pct=0.15,
+        )
+        contract = r.resolve("long", CURRENT_PRICE, now=NOW)
+        assert contract is not None
+        assert contract.premium == 0.90
+
+    def test_zero_buffer_preserves_raw_floor(self):
+        """buffer_pct=0 — entries at raw floor are accepted."""
+        p = MockOptionChainProvider(expirations=[TODAY], chain=self._chain_at_price(0.75))
+        r = OptionChainResolver(
+            p, expiration_mode="ZERO_DTE",
+            min_premium=0.75, min_premium_buffer_pct=0.0,
+        )
+        contract = r.resolve("long", CURRENT_PRICE, now=NOW)
+        assert contract is not None
+
+    def test_buffer_failure_reason_mentions_buffer(self):
+        p = MockOptionChainProvider(expirations=[TODAY], chain=self._chain_at_price(0.50))
+        r = OptionChainResolver(
+            p, expiration_mode="ZERO_DTE",
+            min_premium=0.75, min_premium_buffer_pct=0.15,
+        )
+        r.resolve("long", CURRENT_PRICE, now=NOW)
+        assert "buffer" in (r.last_failure_reason or "")
+
+
 class TestMockProvider:
     def test_set_chain(self):
         p = MockOptionChainProvider()

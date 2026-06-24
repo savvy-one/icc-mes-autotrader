@@ -205,6 +205,7 @@ class ICCLumibotStrategy(Strategy):
                     max_premium=ticker_max_premium,
                     min_premium=config.options.min_premium,
                     otm_fallback=config.options.otm_fallback,
+                    min_premium_buffer_pct=config.options.min_premium_buffer_pct,
                 )
 
             trader = Trader(
