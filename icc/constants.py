@@ -83,7 +83,7 @@ MES_TICK_VALUE = 1.25
 MES_POINT_VALUE = 5.0
 
 # Risk defaults
-DEFAULT_ACCOUNT_SIZE = 500.0
+DEFAULT_ACCOUNT_SIZE = 5000.0  # 2026-06-24: raised for paper validation (YAML configs/risk_default.yaml is authoritative at runtime)
 DAILY_LOSS_KILL_PCT = 0.20
 DAILY_LOSS_PREKILL_PCT = 0.18
 MAX_TRADES_PER_SESSION = 8

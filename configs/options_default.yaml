@@ -13,6 +13,6 @@ quantity: 1
 option_commission_per_side: 1.50
 cash_settled_underlyings:
   - "SPX"
-max_premium: 1.00            # Max premium/contract ($1.00*100 = $100 worst-case, < $150 kill cap)
+max_premium: 5.00            # 2026-06-24: raised from 1.00. $5*100=$500 worst-case per contract, < $1000 kill cap ($5000 acct). Lets ATM 2-DTE on SPY/META/TSLA/MSFT/NVDA actually qualify. Per-trade risk veto still enforces worst-case <= remaining kill budget.
 otm_fallback: false          # Skip if ATM > max_premium — OTM fallback was the Jun 3/8 disaster entry path
-regime_filter_block_neutral: true  # Block entries on neutral regime (Jun 3 & Jun 5 were both neutral)
+regime_filter_block_neutral: false  # 2026-06-24: OFF per user — allow neutral-day entries (both dirs). Jun 3/5 risk now mitigated by no-0DTE + no-OTM-fallback + $5 cap + per-trade veto. regime_filter_enabled still blocks CALLs-in-downtrend / PUTs-in-uptrend.

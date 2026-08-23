@@ -1,4 +1,4 @@
-account_size: 750.0   # real balance ~$243 (icc_live.db) + $500 recapitalization (2026-06-08, paper)
+account_size: 5000.0  # 2026-06-24: raised from 750 for paper validation. Kill cap = 0.20*5000 = $1000, pre-kill $900. MUST match real funds before going live (May 20 lesson).
 daily_loss_kill_pct: 0.20
 daily_loss_prekill_pct: 0.18
 max_trades_per_session: 8

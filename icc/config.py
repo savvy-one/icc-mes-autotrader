@@ -124,24 +124,26 @@ class OptionsConfig(BaseModel):
     quantity: int = 1
     option_commission_per_side: float = 1.50
     cash_settled_underlyings: list[str] = ["SPX"]  # No T+1 delay for these
-    max_premium: float = 1.00  # Reject premium > $1.00 ($100 worst-case < $150 kill cap)
+    max_premium: float = 5.00  # 2026-06-24: raised from 1.00. $500 worst-case < $1000 kill cap ($5000 acct)
     otm_fallback: bool = False  # OTM fallback was the Jun 3/8 disaster entry path — skip instead
     regime_filter_enabled: bool = True            # Block CALLs in downtrend, PUTs in uptrend
-    regime_filter_block_neutral: bool = True       # Also block entries on neutral regime (Jun 3/5 disasters)
+    regime_filter_block_neutral: bool = False      # 2026-06-24: OFF per user — allow neutral-day entries (Jun 3/5 risk now covered by no-0DTE/no-OTM/$5-cap/per-trade-veto)
     regime_filter_symbol: str = "SPY"              # Reference symbol for market regime
     regime_filter_ema_period: int = 9              # EMA period (days) — fast signal to match ORB timeframe
     regime_filter_neutral_band_pct: float = 0.5    # % around EMA where both directions allowed
     regime_filter_refresh_minutes: int = 30        # How often to recompute regime
-    # All capped at $1.00 so one contract's worst-case loss ($100) stays under the
-    # $150 kill cap. The hard per-trade veto in RiskEngine enforces this regardless.
+    # 2026-06-24: raised to $5.00 (from $1.00) so ATM 2-DTE contracts on these
+    # high-priced underlyings actually qualify. $5*100=$500 worst-case stays under
+    # the $1000 kill cap ($5000 acct). The hard per-trade veto in RiskEngine still
+    # enforces worst-case <= remaining kill budget regardless.
     per_ticker_max_premium: dict[str, float] = Field(default_factory=lambda: {
-        "SPY":  1.00,
-        "QQQ":  1.00,
-        "TSLA": 1.00,
-        "META": 1.00,
-        "NVDA": 1.00,
-        "AMZN": 1.00,
-        "MSFT": 1.00,
+        "SPY":  5.00,
+        "QQQ":  5.00,
+        "TSLA": 5.00,
+        "META": 5.00,
+        "NVDA": 5.00,
+        "AMZN": 5.00,
+        "MSFT": 5.00,
     })
 
 
