@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.icc.caffeinate</string>
+
+    <!-- -d prevent display sleep (keeps screen BRIGHT, no dim) -->
+    <!-- -i prevent system idle sleep   -m prevent disk sleep   -s prevent system sleep on AC -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/bin/caffeinate</string>
+        <string>-dims</string>
+    </array>
+
+    <!-- Always running, respawn within seconds if it ever dies (the 2026-06-25 failure mode) -->
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+
+    <key>StandardOutPath</key>
+    <string>/Users/savvybusinessaccelerator/icc-mes-autotrader/logs/caffeinate_agent.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/savvybusinessaccelerator/icc-mes-autotrader/logs/caffeinate_agent.log</string>
+</dict>
+</plist>

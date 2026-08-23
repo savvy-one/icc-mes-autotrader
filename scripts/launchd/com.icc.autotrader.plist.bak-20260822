@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.icc.autotrader</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>/Users/savvybusinessaccelerator/icc-mes-autotrader/scripts/start_trading.sh</string>
+    </array>
+
+    <!-- Auto-restart if process dies for any reason -->
+    <key>KeepAlive</key>
+    <true/>
+
+    <!-- Wait 30s before respawning after exit (avoid rapid restart loops) -->
+    <key>ThrottleInterval</key>
+    <integer>30</integer>
+
+    <key>StandardOutPath</key>
+    <string>/Users/savvybusinessaccelerator/icc-mes-autotrader/logs/launchd_stdout.log</string>
+
+    <key>StandardErrorPath</key>
+    <string>/Users/savvybusinessaccelerator/icc-mes-autotrader/logs/launchd_stderr.log</string>
+
+    <key>RunAtLoad</key>
+    <true/>
+</dict>
+</plist>
