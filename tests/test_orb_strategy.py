@@ -381,3 +381,137 @@ class TestORBConfigValidation:
         assert config.target_multiplier == 2.0
         assert config.stop_mode == "midpoint"
         assert config.volume_confirmation is True
+
+
+class TestRangeOutcome:
+    """Per-range diagnostic outcome tracking — Jun 1 retro driven."""
+
+    def _arm_range(self, engine, buf, low=5195.0, high=5205.0, range_minutes=3):
+        """Build a range that arms the engine. Returns the last candle close."""
+        engine.evaluate(FSMState.FLAT, buf)  # consumes first candle
+        for i in range(1, range_minutes):
+            c = _make_candle(
+                (low + high) / 2.0, high=high, low=low, minutes_offset=i,
+            )
+            buf.append(c)
+            sig = engine.evaluate(FSMState.ORB_BUILDING, buf)
+        return sig
+
+    def test_outcome_created_on_range_set(self):
+        config = ORBConfig(range_minutes=3, max_wait_minutes=10)
+        engine = ORBStrategyEngine(config)
+        buf = CandleBuffer(maxlen=200)
+        buf.append(_make_candle(5200, high=5205, low=5195, minutes_offset=0))
+        sig = self._arm_range(engine, buf)
+        assert sig.action == "range_set"
+        assert engine.current_outcome is not None
+        assert engine.current_outcome.range_num == 1
+        assert engine.current_outcome.high == 5205
+        assert engine.current_outcome.low == 5195
+
+    def test_breakout_increments_long_counter(self):
+        config = ORBConfig(range_minutes=3, max_wait_minutes=10, confirmation_bars=1, min_range_pct=0.01)
+        engine = ORBStrategyEngine(config)
+        buf = CandleBuffer(maxlen=200)
+        buf.append(_make_candle(5200, high=5205, low=5195, minutes_offset=0))
+        self._arm_range(engine, buf)
+        # Breakout above range_high triggers enter_long
+        buf.append(_make_candle(5210, high=5212, low=5205, minutes_offset=10))
+        sig = engine.evaluate(FSMState.ORB_ARMED, buf)
+        assert sig.action == "enter_long"
+        assert engine.current_outcome.long_breakouts_emitted == 1
+        assert engine.current_outcome.short_breakouts_emitted == 0
+
+    def test_resolve_failure_recorded(self):
+        config = ORBConfig(range_minutes=3, max_wait_minutes=10)
+        engine = ORBStrategyEngine(config)
+        buf = CandleBuffer(maxlen=200)
+        buf.append(_make_candle(5200, high=5205, low=5195, minutes_offset=0))
+        self._arm_range(engine, buf)
+        engine.record_resolve_failure()
+        engine.record_resolve_failure()
+        assert engine.current_outcome.resolve_failures == 2
+
+    def test_regime_veto_recorded(self):
+        config = ORBConfig(range_minutes=3, max_wait_minutes=10)
+        engine = ORBStrategyEngine(config)
+        buf = CandleBuffer(maxlen=200)
+        buf.append(_make_candle(5200, high=5205, low=5195, minutes_offset=0))
+        self._arm_range(engine, buf)
+        engine.record_regime_veto()
+        assert engine.current_outcome.regime_vetoes == 1
+
+    def test_trade_entered_and_pnl(self):
+        config = ORBConfig(range_minutes=3, max_wait_minutes=10)
+        engine = ORBStrategyEngine(config)
+        buf = CandleBuffer(maxlen=200)
+        buf.append(_make_candle(5200, high=5205, low=5195, minutes_offset=0))
+        self._arm_range(engine, buf)
+        engine.record_trade_entered()
+        engine.record_trade_pnl(15.0)
+        assert engine.current_outcome.trade_entered is True
+        assert engine.current_outcome.trade_pnl == 15.0
+
+    def test_record_methods_safe_when_no_outcome(self):
+        """Calling record_* before any range is set should be a no-op."""
+        config = ORBConfig(range_minutes=3)
+        engine = ORBStrategyEngine(config)
+        # No outcome exists yet — these should not raise
+        engine.record_resolve_failure()
+        engine.record_regime_veto()
+        engine.record_trade_entered()
+        engine.record_trade_pnl(5.0)
+        assert engine.current_outcome is None
+
+    def test_rerange_finalizes_outcome_to_history(self):
+        config = ORBConfig(range_minutes=3, max_wait_minutes=2, max_ranges_per_session=3, re_range_on_expiry=True)
+        engine = ORBStrategyEngine(config)
+        buf = CandleBuffer(maxlen=200)
+        buf.append(_make_candle(5200, high=5205, low=5195, minutes_offset=0))
+        self._arm_range(engine, buf)
+        engine.record_regime_veto()
+        # Trigger expiry via max_wait_minutes — collect all signals so we don't
+        # miss the rerange signal when post-rerange iterations return "none".
+        signals = []
+        for i in range(10, 14):
+            buf.append(_make_candle(5200, high=5202, low=5198, minutes_offset=i))
+            signals.append(engine.evaluate(FSMState.ORB_ARMED, buf).action)
+        assert "range_expired_rerange" in signals
+        assert len(engine.range_history) == 1
+        archived = engine.range_history[0]
+        assert archived.range_num == 1
+        assert archived.expiration_reason == "rerange"
+        assert archived.regime_vetoes == 1
+        # New outcome not created yet (will happen on next range_set)
+        assert engine.current_outcome is None
+
+    def test_max_ranges_finalizes_with_correct_reason(self):
+        config = ORBConfig(range_minutes=3, max_wait_minutes=2, max_ranges_per_session=1, re_range_on_expiry=True)
+        engine = ORBStrategyEngine(config)
+        buf = CandleBuffer(maxlen=200)
+        buf.append(_make_candle(5200, high=5205, low=5195, minutes_offset=0))
+        self._arm_range(engine, buf)
+        signals = []
+        for i in range(10, 14):
+            buf.append(_make_candle(5200, high=5202, low=5198, minutes_offset=i))
+            signals.append(engine.evaluate(FSMState.ORB_ARMED, buf).action)
+        assert "range_expired" in signals
+        assert engine.range_history[0].expiration_reason == "max_ranges"
+
+    def test_summary_string_is_useful(self):
+        from icc.core.orb_strategy import RangeOutcome
+        o = RangeOutcome(
+            range_num=2, high=460.89, low=459.20,
+            long_breakouts_emitted=24, short_breakouts_emitted=0,
+            resolve_failures=24, regime_vetoes=0,
+            trade_entered=False, trade_pnl=0.0,
+            expiration_reason="rerange",
+        )
+        s = o.summary()
+        assert "Range #2" in s
+        assert "459.20" in s
+        assert "460.89" in s
+        assert "L=24" in s
+        assert "resolve_fail=24" in s
+        assert "entered=False" in s
+        assert "rerange" in s
