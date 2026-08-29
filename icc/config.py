@@ -115,6 +115,12 @@ class OptionsConfig(BaseModel):
     strike_mode: str = "ATM"  # ATM, OTM_1, DELTA
     expiration_mode: str = "MONTHLY"  # ZERO_DTE, WEEKLY, MONTHLY
     premium_stop_pct: float = 0.20  # 20% — May 2026 analysis: every 30% premium_stop exit was a -$59 avg loser
+    # 0DTE-specific (tighter) premium stop. 0DTE contracts have no time-value
+    # cushion — a 1% move on the underlying can wipe 50%+ of premium between
+    # polls. Jun 3 (TSLA 0DTE -52% in 1m43s, -$147) and Jun 5 (TSLA 0DTE -51%
+    # in 13min, -$93) both expired same-day. 10% stop catches more of these
+    # mid-drop instead of after the gap.
+    premium_stop_pct_0dte: float = 0.10
     premium_trail_trigger_pct: float = 0.15  # Activate trail stop after 15% gain
     premium_trail_drop_pct: float = 0.15  # Exit when premium drops 15% from peak
     put_confidence_boost: float = 0.30  # Extra confidence required for PUT entries vs CALLs
