@@ -145,6 +145,13 @@ class OptionsConfig(BaseModel):
         "AMZN": 5.00,
         "MSFT": 5.00,
     })
+    # Per-ticker min_premium overrides the global min_premium floor.
+    # TSLA: Jun 1 had ~24 direction-aligned long breakouts blocked because
+    # tight intraday range priced ATM 0DTE at $0.39-$0.65 — global $0.75 floor
+    # blocked all of them. Lower floor for TSLA to capture those signals.
+    per_ticker_min_premium: dict[str, float] = Field(default_factory=lambda: {
+        "TSLA": 0.40,
+    })
 
 
 class ORBConfig(BaseModel):

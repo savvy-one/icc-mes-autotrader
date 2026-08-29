@@ -196,6 +196,9 @@ class ICCLumibotStrategy(Strategy):
                 ticker_max_premium = config.options.per_ticker_max_premium.get(
                     ticker, config.options.max_premium
                 )
+                ticker_min_premium = config.options.per_ticker_min_premium.get(
+                    ticker, config.options.min_premium
+                )
                 option_chain_resolver = OptionChainResolver(
                     provider=option_provider,
                     underlying=ticker,
@@ -203,7 +206,7 @@ class ICCLumibotStrategy(Strategy):
                     expiration_mode=config.options.expiration_mode,
                     expiration_guard_minutes=config.options.expiration_guard_minutes,
                     max_premium=ticker_max_premium,
-                    min_premium=config.options.min_premium,
+                    min_premium=ticker_min_premium,
                     otm_fallback=config.options.otm_fallback,
                     min_days_to_expiry=config.options.min_days_to_expiry,
                 )
